@@ -39,7 +39,7 @@ wss.on("connection", (ws) => {
       if (other) other.send(JSON.stringify({ type: "peer", name: ws.name, lang: ws.lang }));
     } else if (m.type === "text" && ws.room && rooms[ws.room]) {
       const text = String(m.text).slice(0, 500);
-      rooms[ws.room].forEach((c) => c !== ws && c.send(JSON.stringify({ type: "msg", name: ws.name, original: text, from: ws.lang })));
+      rooms[ws.room].forEach((c) => c !== ws && c.send(JSON.stringify({ type: "msg", name: ws.name, original: text, from: ws.lang, translated: m.translated ? String(m.translated).slice(0, 1000) : null })));
     }
   });
   ws.on("close", () => {
@@ -51,4 +51,5 @@ wss.on("connection", (ws) => {
   });
 });
 server.listen(process.env.PORT || 3000, () => console.log("Running"));
+
 
