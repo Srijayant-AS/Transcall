@@ -43,9 +43,9 @@ button.end{background:#dc2626}.hide{display:none}
 const $=id=>document.getElementById(id);
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let ws,rec,myLang,speaking=false,active=false;
-let peerLang=null,tr=null,voices=[];
+let peerLang=null,tr=null,trOut=null,voices=[];
 const cc=l=>l.startsWith("zh")?"zh":l.split("-")[0];
-const BACKUP="Translation: backup service (limited per day). Best results: Chrome on a laptop.";
+const BACKUP="Translation: this device cannot translate by itself, so it uses the other person's laptop (unlimited) or a limited backup service.";
 const ONDEV="Translation: on this device ✓ (free, unlimited)";
 function setEng(t){$("eng").textContent=t;}
 function loadVoices(){voices=speechSynthesis.getVoices();showVoice();}
@@ -55,19 +55,25 @@ function showVoice(){if(!myLang)return;const v=pickVoice(myLang);
  $("voice").textContent=v?"Voice: "+v.name:"⚠ No voice for your language on this device, so you will only see text. (Windows: Settings > Time & language > Speech > Add voices)";}
 speechSynthesis.onvoiceschanged=loadVoices;loadVoices();
 async function prepTranslator(){
- tr=null;$("dl").classList.add("hide");if(!peerLang)return;
- const o={sourceLanguage:cc(peerLang),targetLanguage:cc(myLang)};
- if(o.sourceLanguage===o.targetLanguage){setEng("Same language, no translation needed");return;}
+ tr=null;trOut=null;$("dl").classList.add("hide");if(!peerLang)return;
+ const a1={sourceLanguage:cc(peerLang),targetLanguage:cc(myLang)};
+ const a2={sourceLanguage:cc(myLang),targetLanguage:cc(peerLang)};
+ if(a1.sourceLanguage===a1.targetLanguage){setEng("Same language, no translation needed");return;}
  if(!("Translator" in self)){setEng(BACKUP);return;}
- let a="unavailable";try{a=await Translator.availability(o);}catch(e){}
- if(a==="unavailable"){setEng(BACKUP+" (this language pair is not supported on-device)");return;}
- const make=async()=>{tr=await Translator.create({...o,monitor(m){m.addEventListener("downloadprogress",e=>$("dl").textContent="Downloading "+Math.round(e.loaded*100)+"%");}});
+ let s1="unavailable",s2="unavailable";
+ try{s1=await Translator.availability(a1);s2=await Translator.availability(a2);}catch(e){}
+ if(s1==="unavailable"){setEng(BACKUP+" (this language pair is not supported on-device)");return;}
+ const make=async()=>{const mon={monitor(m){m.addEventListener("downloadprogress",e=>$("dl").textContent="Downloading "+Math.round(e.loaded*100)+"%");}};
+  tr=await Translator.create({...a1,...mon});
+  if(s2!=="unavailable"){try{trOut=await Translator.create({...a2,...mon});}catch(e){}}
   $("dl").classList.add("hide");setEng(ONDEV);};
- if(a==="available"){try{await make();return;}catch(e){}}
+ if(s1==="available"&&(s2==="available"||s2==="unavailable")){try{await make();return;}catch(e){}}
  $("dl").textContent="Click here to enable free on-device translation";$("dl").classList.remove("hide");
  setEng("Waiting for you to click the blue button (backup service is used until then)");
  $("dl").onclick=async()=>{$("dl").textContent="Downloading...";try{await make();}catch(e){$("dl").textContent="Failed - using backup service";}};
 }
+async function sendText(t){let tt=null;try{if(trOut)tt=await trOut.translate(t);}catch(e){}
+ ws.send(JSON.stringify({type:"text",text:t,translated:tt}));}
 async function doTranslate(text,from){
  if(cc(from)===cc(myLang))return{text};
  try{if(tr)return{text:await tr.translate(text)};}catch(e){}
@@ -91,7 +97,7 @@ function setupRec(){
  rec=new SR();rec.lang=myLang;rec.continuous=true;rec.interimResults=false;
  rec.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){
   if(e.results[i].isFinal&&!speaking){const t=e.results[i][0].transcript.trim();
-   if(t){ws.send(JSON.stringify({type:"text",text:t}));add("me","You",t);}}}};
+   if(t){add("me","You",t);sendText(t);}}}};
  rec.onend=()=>setTimeout(startRec,200);
  rec.onerror=e=>{if(e.error==="not-allowed")$("status").textContent="Microphone blocked. Please allow it."};
 }
@@ -109,7 +115,7 @@ $("join").onclick=()=>{
   if(m.type==="peer"){$("status").textContent=m.name+" joined. Start talking!";peerLang=m.lang;prepTranslator();}
   if(m.type==="left")$("status").textContent="The other person left.";
   if(m.type==="full")$("status").textContent="Room is full (2 people max).";
-  if(m.type==="msg"){const r=await doTranslate(m.original,m.from);
+  if(m.type==="msg"){const r=m.translated?{text:m.translated}:await doTranslate(m.original,m.from);
    if(r.limit){$("status").textContent="Backup translation limit reached. Use Chrome on a laptop (on-device translation) or try tomorrow.";add("",m.name,m.original,"(not translated)");return;}
    add("",m.name,r.text,m.original);speak(r.text,myLang);}
  };
@@ -117,3 +123,4 @@ $("join").onclick=()=>{
 };
 $("end").onclick=()=>{active=false;try{rec.stop()}catch(e){}speechSynthesis.cancel();ws&&ws.close();location.reload();};
 </script></body></html>
+
