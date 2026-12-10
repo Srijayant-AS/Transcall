@@ -20,8 +20,10 @@ app.get("/translate", async (req, res) => {
       "&langpair=" + encodeURIComponent(from + "|" + to);
     if (process.env.MYMEMORY_EMAIL) url += "&de=" + encodeURIComponent(process.env.MYMEMORY_EMAIL);
     const j = await (await fetch(url)).json();
-    res.json({ text: (j.responseData && j.responseData.translatedText) || q });
-  } catch (e) { res.json({ text: q }); }
+    const t = (j.responseData && j.responseData.translatedText) || q;
+    if (/MYMEMORY WARNING/i.test(t) || j.responseStatus == 429 || j.quotaFinished) return res.json({ text: q, error: "limit" });
+    res.json({ text: t });
+  } catch (e) { res.json({ text: q, error: "fail" }); }
 });
 
 wss.on("connection", (ws) => {
@@ -49,3 +51,4 @@ wss.on("connection", (ws) => {
   });
 });
 server.listen(process.env.PORT || 3000, () => console.log("Running"));
+
